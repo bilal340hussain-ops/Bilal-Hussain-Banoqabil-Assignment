@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from "react";
 import styles from "./App.module.css";
 
 const iconPaths = {
@@ -144,39 +145,16 @@ function Icon({ name, size = 18 }) {
   );
 }
 
-const todos = [
-  {
-    title: "Review the Q3 project brief",
-    description:
-      "Go through the latest notes and share feedback with the team.",
-    due: "Today · 11:30 AM",
-    priority: "High",
-    completed: false,
-  },
-  {
-    title: "Prepare slides for team sync",
-    description: "Pull together the milestones and wins for this week.",
-    due: "Today · 2:00 PM",
-    priority: "Medium",
-    completed: false,
-  },
-  {
-    title: "Send updated proposal to Alex",
-    description: "Include the revised timeline and updated budget.",
-    due: "Tomorrow",
-    priority: "Low",
-    completed: false,
-  },
-  {
-    title: "Book a room for the workshop",
-    description: "Find a space for Thursday afternoon, ideally with a screen.",
-    due: "Yesterday",
-    priority: "Medium",
-    completed: true,
-  },
-];
+function formatTransactionDate(value) {
+  const date = new Date(`${value}T12:00:00`);
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
 
-const transactions = [
+const initialTransactions = [
   {
     name: "Whole Foods Market",
     category: "Groceries",
@@ -210,9 +188,124 @@ const transactions = [
     icon: "home",
     tone: "purple",
   },
+  {
+    name: "Metro Card Reload",
+    category: "Transport",
+    date: "Oct 19, 2026",
+    amount: "-$45.00",
+    icon: "car",
+    tone: "blue",
+  },
+  {
+    name: "Freelance Payment",
+    category: "Income",
+    date: "Oct 18, 2026",
+    amount: "+$780.00",
+    icon: "salary",
+    tone: "green",
+    positive: true,
+  },
 ];
 
 function App() {
+  const [transactions, setTransactions] = useState(() => {
+    try {
+      const saved = localStorage.getItem("moneta-transactions");
+      return saved ? JSON.parse(saved) : initialTransactions;
+    } catch {
+      return initialTransactions;
+    }
+  });
+  const [search, setSearch] = useState("");
+  const [activeNav, setActiveNav] = useState("Overview");
+  const [month, setMonth] = useState("October 2026");
+  const [period, setPeriod] = useState("Monthly");
+  const [showMonthMenu, setShowMonthMenu] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [showTransactionModal, setShowTransactionModal] = useState(false);
+  const [editingTransaction, setEditingTransaction] = useState(null);
+  const [openTransactionMenu, setOpenTransactionMenu] = useState(null);
+  const [showAllTransactions, setShowAllTransactions] = useState(false);
+  const [toast, setToast] = useState("");
+
+  useEffect(() => {
+    localStorage.setItem("moneta-transactions", JSON.stringify(transactions));
+  }, [transactions]);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timeout = window.setTimeout(() => setToast(""), 2400);
+    return () => window.clearTimeout(timeout);
+  }, [toast]);
+
+  const filteredTransactions = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return transactions;
+    return transactions.filter((item) =>
+      [item.name, item.category, item.date, item.amount]
+        .join(" ")
+        .toLowerCase()
+        .includes(query),
+    );
+  }, [search, transactions]);
+
+  const visibleTransactions = showAllTransactions
+    ? filteredTransactions
+    : filteredTransactions.slice(0, 4);
+
+  const openAddModal = () => {
+    setEditingTransaction(null);
+    setShowTransactionModal(true);
+  };
+
+  const openEditModal = (transaction) => {
+    setEditingTransaction(transaction);
+    setOpenTransactionMenu(null);
+    setShowTransactionModal(true);
+  };
+
+  const saveTransaction = (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const rawAmount = Number(form.get("amount"));
+    const type = form.get("type");
+    const transaction = {
+      name: form.get("name").trim(),
+      category: form.get("category"),
+      date: formatTransactionDate(form.get("date")),
+      amount: `${type === "income" ? "+" : "-"}$${Math.abs(rawAmount).toFixed(2)}`,
+      icon: type === "income" ? "salary" : "cart",
+      tone: type === "income" ? "green" : "orange",
+      positive: type === "income",
+    };
+
+    if (editingTransaction) {
+      setTransactions((items) =>
+        items.map((item) =>
+          item.name === editingTransaction.name ? transaction : item,
+        ),
+      );
+      setToast("Transaction updated");
+    } else {
+      setTransactions((items) => [transaction, ...items]);
+      setToast("Transaction added");
+    }
+    setShowTransactionModal(false);
+  };
+
+  const deleteTransaction = (transaction) => {
+    setTransactions((items) =>
+      items.filter((item) => item.name !== transaction.name),
+    );
+    setOpenTransactionMenu(null);
+    setToast("Transaction deleted");
+  };
+
+  const handleNav = (label) => {
+    setActiveNav(label);
+    setToast(`${label} selected`);
+  };
+
   return (
     <div className={styles.appShell}>
       <aside className={styles.sidebar}>
@@ -221,33 +314,77 @@ function App() {
           <span>moneta</span>
         </a>
         <nav className={styles.nav} aria-label="Main navigation">
-          <button className={styles.navItemActive} type="button">
+          <button
+            className={
+              activeNav === "Overview"
+                ? styles.navItemActive
+                : styles.navItem
+            }
+            type="button"
+            onClick={() => handleNav("Overview")}
+          >
             <Icon name="grid" size={19} />
             Overview
           </button>
-          <button className={styles.navItem} type="button">
+          <button
+            className={
+              activeNav === "Accounts" ? styles.navItemActive : styles.navItem
+            }
+            type="button"
+            onClick={() => handleNav("Accounts")}
+          >
             <Icon name="wallet" size={19} />
             Accounts
           </button>
-          <button className={styles.navItem} type="button">
+          <button
+            className={
+              activeNav === "Transactions"
+                ? styles.navItemActive
+                : styles.navItem
+            }
+            type="button"
+            onClick={() => handleNav("Transactions")}
+          >
             <Icon name="chart" size={19} />
             Transactions
           </button>
-          <button className={styles.navItem} type="button">
+          <button
+            className={
+              activeNav === "Categories"
+                ? styles.navItemActive
+                : styles.navItem
+            }
+            type="button"
+            onClick={() => handleNav("Categories")}
+          >
             <Icon name="tag" size={19} />
             Categories
           </button>
-          <button className={styles.navItem} type="button">
+          <button
+            className={
+              activeNav === "Budgets" ? styles.navItemActive : styles.navItem
+            }
+            type="button"
+            onClick={() => handleNav("Budgets")}
+          >
             <Icon name="target" size={19} />
             Budgets
           </button>
         </nav>
         <div className={styles.sidebarBottom}>
-          <button className={styles.navItem} type="button">
+          <button
+            className={styles.navItem}
+            type="button"
+            onClick={() => setToast("Settings opened")}
+          >
             <Icon name="settings" size={19} />
             Settings
           </button>
-          <button className={styles.navItem} type="button">
+          <button
+            className={styles.navItem}
+            type="button"
+            onClick={() => setToast("Support is ready to help")}
+          >
             <Icon name="help" size={19} />
             Help & Support
           </button>
@@ -257,7 +394,11 @@ function App() {
               <strong>Bilal Hussain</strong>
               <span>bilal@example.com</span>
             </div>
-            <button type="button" aria-label="Log out">
+            <button
+              type="button"
+              aria-label="Log out"
+              onClick={() => setToast("Signed out of this demo")}
+            >
               <Icon name="logout" size={16} />
             </button>
           </div>
@@ -268,23 +409,69 @@ function App() {
         <header className={styles.header}>
           <label className={styles.search}>
             <Icon name="search" size={18} />
-            <input aria-label="Search" placeholder="Search transactions..." />
+            <input
+              aria-label="Search"
+              placeholder="Search transactions..."
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
           </label>
           <div className={styles.headerActions}>
-            <button className={styles.monthButton} type="button">
-              <Icon name="calendar" size={16} />
-              October 2026
-              <Icon name="chevronDown" size={15} />
-            </button>
+            <div className={styles.headerMenu}>
+              <button
+                className={styles.monthButton}
+                type="button"
+                onClick={() => setShowMonthMenu((open) => !open)}
+                aria-expanded={showMonthMenu}
+              >
+                <Icon name="calendar" size={16} />
+                {month}
+                <Icon name="chevronDown" size={15} />
+              </button>
+              {showMonthMenu && (
+                <div className={styles.dropdown}>
+                  {["September 2026", "October 2026", "November 2026"].map(
+                    (option) => (
+                      <button
+                        type="button"
+                        key={option}
+                        onClick={() => {
+                          setMonth(option);
+                          setShowMonthMenu(false);
+                          setToast(`Showing ${option}`);
+                        }}
+                      >
+                        {option}
+                      </button>
+                    ),
+                  )}
+                </div>
+              )}
+            </div>
+            <div className={styles.headerMenu}>
+              <button
+                className={styles.iconButton}
+                type="button"
+                aria-label="Notifications"
+                onClick={() => setShowNotifications((open) => !open)}
+                aria-expanded={showNotifications}
+              >
+                <Icon name="bell" size={18} />
+                <span />
+              </button>
+              {showNotifications && (
+                <div className={`${styles.dropdown} ${styles.notificationMenu}`}>
+                  <strong>Notifications</strong>
+                  <p>Budget is 68% used this month.</p>
+                  <p>Salary deposit was received.</p>
+                </div>
+              )}
+            </div>
             <button
-              className={styles.iconButton}
+              className={styles.addButton}
               type="button"
-              aria-label="Notifications"
+              onClick={openAddModal}
             >
-              <Icon name="bell" size={18} />
-              <span />
-            </button>
-            <button className={styles.addButton} type="button">
               <Icon name="plus" size={18} />
               Add transaction
             </button>
@@ -295,7 +482,11 @@ function App() {
           <div className={styles.titleRow}>
             <div>
               <p>FINANCIAL OVERVIEW</p>
-              <h1>Good morning, Bilal</h1>
+              <h1>
+                {activeNav === "Overview"
+                  ? "Good morning, Bilal"
+                  : activeNav}
+              </h1>
             </div>
           </div>
 
@@ -354,10 +545,16 @@ function App() {
                   <p>CASH FLOW</p>
                   <h2>Spending overview</h2>
                 </div>
-                <button type="button">
-                  Monthly
-                  <Icon name="chevronDown" size={14} />
-                </button>
+                <select
+                  className={styles.periodSelect}
+                  value={period}
+                  onChange={(event) => setPeriod(event.target.value)}
+                  aria-label="Chart period"
+                >
+                  <option>Monthly</option>
+                  <option>Quarterly</option>
+                  <option>Yearly</option>
+                </select>
               </div>
               <div className={styles.chartLegend}>
                 <span>
@@ -443,7 +640,11 @@ function App() {
                   <p>BUDGET</p>
                   <h2>Monthly budget</h2>
                 </div>
-                <button type="button" aria-label="Budget options">
+                <button
+                  type="button"
+                  aria-label="Budget options"
+                  onClick={() => setToast("Budget settings opened")}
+                >
                   <Icon name="dots" size={17} />
                 </button>
               </div>
@@ -502,13 +703,17 @@ function App() {
                 <p>ACTIVITY</p>
                 <h2>Recent transactions</h2>
               </div>
-              <button className={styles.viewAll} type="button">
-                View all
+              <button
+                className={styles.viewAll}
+                type="button"
+                onClick={() => setShowAllTransactions((show) => !show)}
+              >
+                {showAllTransactions ? "Show less" : "View all"}
                 <Icon name="arrowUp" size={14} />
               </button>
             </div>
             <div className={styles.transactionTable}>
-              {transactions.map((item) => (
+              {visibleTransactions.map((item) => (
                 <div className={styles.transactionRow} key={item.name}>
                   <div
                     className={`${styles.transactionIcon} ${styles[item.tone]}`}
@@ -529,18 +734,153 @@ function App() {
                   >
                     {item.amount}
                   </strong>
-                  <button
-                    type="button"
-                    aria-label={`More options for ${item.name}`}
-                  >
-                    <Icon name="dots" size={17} />
-                  </button>
+                  <div className={styles.rowMenu}>
+                    <button
+                      type="button"
+                      aria-label={`More options for ${item.name}`}
+                      onClick={() =>
+                        setOpenTransactionMenu((open) =>
+                          open === item.name ? null : item.name,
+                        )
+                      }
+                    >
+                      <Icon name="dots" size={17} />
+                    </button>
+                    {openTransactionMenu === item.name && (
+                      <div className={styles.rowDropdown}>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(item)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteTransaction(item)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               ))}
+              {visibleTransactions.length === 0 && (
+                <div className={styles.emptyState}>
+                  No transactions match "{search}".
+                </div>
+              )}
             </div>
           </section>
         </div>
       </main>
+      {showTransactionModal && (
+        <div
+          className={styles.modalBackdrop}
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setShowTransactionModal(false);
+            }
+          }}
+        >
+          <form className={styles.modal} onSubmit={saveTransaction}>
+            <div className={styles.modalHeader}>
+              <div>
+                <p>TRANSACTION</p>
+                <h2>
+                  {editingTransaction
+                    ? "Edit transaction"
+                    : "Add transaction"}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setShowTransactionModal(false)}
+              >
+                ×
+              </button>
+            </div>
+            <label>
+              Name
+              <input
+                name="name"
+                required
+                defaultValue={editingTransaction?.name}
+                placeholder="e.g. Grocery store"
+              />
+            </label>
+            <div className={styles.formGrid}>
+              <label>
+                Amount
+                <input
+                  name="amount"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  defaultValue={
+                    editingTransaction
+                      ? editingTransaction.amount.replace(/[^0-9.]/g, "")
+                      : ""
+                  }
+                  placeholder="0.00"
+                />
+              </label>
+              <label>
+                Type
+                <select
+                  name="type"
+                  defaultValue={
+                    editingTransaction?.positive ? "income" : "expense"
+                  }
+                >
+                  <option value="expense">Expense</option>
+                  <option value="income">Income</option>
+                </select>
+              </label>
+            </div>
+            <div className={styles.formGrid}>
+              <label>
+                Category
+                <select
+                  name="category"
+                  defaultValue={editingTransaction?.category ?? "Groceries"}
+                >
+                  <option>Groceries</option>
+                  <option>Dining</option>
+                  <option>Housing</option>
+                  <option>Transport</option>
+                  <option>Income</option>
+                  <option>Other</option>
+                </select>
+              </label>
+              <label>
+                Date
+                <input
+                  name="date"
+                  type="date"
+                  required
+                  defaultValue="2026-10-24"
+                />
+              </label>
+            </div>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                onClick={() => setShowTransactionModal(false)}
+              >
+                Cancel
+              </button>
+              <button type="submit">
+                {editingTransaction ? "Save changes" : "Add transaction"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {toast && <div className={styles.toast}>{toast}</div>}
     </div>
   );
 }
